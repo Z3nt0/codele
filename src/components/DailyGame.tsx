@@ -6,13 +6,30 @@ import { Game } from "@/components/Game";
 import { fadeUp } from "@/components/motion-variants";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { parseRecordedGame, type RecordedGame } from "@/lib/game/game-result";
 import { parseWordOfDay } from "@/lib/word-of-day/word-of-day-contract";
 import type { WordOfDay } from "@/lib/word-of-day/word-of-day-contract";
 
 type LoadState =
   | { kind: "loading" }
   | { kind: "failed" }
-  | { kind: "ready"; wordData: WordOfDay };
+  | { kind: "ready"; wordData: WordOfDay; recorded: RecordedGame | null };
+
+async function fetchRecordedGame(): Promise<RecordedGame | null> {
+  try {
+    const response = await fetch("/api/game-result", { cache: "no-store" });
+    if (!response.ok) {
+      console.error(`Failed to load saved result: HTTP ${response.status}`);
+      return null;
+    }
+    const body: unknown = await response.json();
+    if (typeof body !== "object" || body === null || !("recorded" in body) || body.recorded === null) return null;
+    return parseRecordedGame(body.recorded);
+  } catch (error) {
+    console.error("Failed to load saved result:", error);
+    return null;
+  }
+}
 
 function BoardSkeleton() {
   return (
@@ -39,14 +56,14 @@ export function DailyGame({ githubEnabled }: DailyGameProps) {
   const fetchDailyWord = useCallback(async () => {
     setLoadState({ kind: "loading" });
     try {
-      const wordResponse = await fetch("/api/word-of-day");
+      const [wordResponse, recorded] = await Promise.all([fetch("/api/word-of-day"), fetchRecordedGame()]);
       const wordResult = parseWordOfDay(await wordResponse.json());
       if (!wordResult) {
         console.error("API response did not contain a valid word.");
         setLoadState({ kind: "failed" });
         return;
       }
-      setLoadState({ kind: "ready", wordData: { ...wordResult, word: wordResult.word.toUpperCase() } });
+      setLoadState({ kind: "ready", wordData: { ...wordResult, word: wordResult.word.toUpperCase() }, recorded });
     } catch (error) {
       console.error("Failed to fetch daily word:", error);
       setLoadState({ kind: "failed" });
@@ -78,7 +95,14 @@ export function DailyGame({ githubEnabled }: DailyGameProps) {
         </motion.div>
       );
     case "ready":
-      return <Game key={loadState.wordData.date} wordData={loadState.wordData} githubEnabled={githubEnabled} />;
+      return (
+        <Game
+          key={loadState.wordData.date}
+          wordData={loadState.wordData}
+          recorded={loadState.recorded}
+          githubEnabled={githubEnabled}
+        />
+      );
     default: {
       const unhandled: never = loadState;
       return unhandled;

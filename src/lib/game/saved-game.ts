@@ -1,26 +1,27 @@
-import { MAX_GUESSES, isDayKey, parseGameResult, type GameResult } from "./game-result.ts";
+import {
+  boardStatus,
+  parseDayBoard,
+  type DayBoard,
+  type GameStatus,
+  type RecordedGame,
+} from "./game-result.ts";
 
 export const SAVED_BOARD_KEY = "codele:board";
 export const PENDING_RESULT_KEY = "codele:pending-result";
-const STORAGE_VERSION = 1;
-const GUESS = /^[A-Z]{5}$/;
-
-export interface SavedBoard {
-  readonly date: string;
-  readonly guesses: readonly string[];
-}
-
-export type GameStatus = "playing" | "won" | "lost";
+const BOARD_VERSION = 1;
+const PENDING_VERSION = 2;
+const LEGACY_PENDING_VERSION = 1;
 
 export interface RestoredBoard {
   readonly guesses: readonly string[];
   readonly status: GameStatus;
+  readonly guessCount: number;
 }
 
 export type ResultOwner = { readonly kind: "guest" } | { readonly kind: "account"; readonly userId: string };
 
 export interface PendingResult {
-  readonly result: GameResult;
+  readonly board: DayBoard;
   readonly owner: ResultOwner;
 }
 
@@ -32,24 +33,14 @@ export type ResultDelivery =
 
 export type StorageAccess = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-const FRESH_BOARD: RestoredBoard = { guesses: [], status: "playing" };
+const FRESH_BOARD: RestoredBoard = { guesses: [], status: "playing", guessCount: 0 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isGuessList(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= MAX_GUESSES &&
-    value.every((guess) => typeof guess === "string" && GUESS.test(guess))
-  );
-}
-
-function parseBoard(input: unknown): SavedBoard | null {
-  if (!isRecord(input) || input.version !== STORAGE_VERSION) return null;
-  const { date, guesses } = input;
-  return isDayKey(date) && isGuessList(guesses) ? { date, guesses } : null;
+function parseBoard(input: unknown): DayBoard | null {
+  return isRecord(input) && input.version === BOARD_VERSION ? parseDayBoard(input) : null;
 }
 
 function parseOwner(input: unknown): ResultOwner | null {
@@ -61,17 +52,22 @@ function parseOwner(input: unknown): ResultOwner | null {
   return null;
 }
 
-function parsePendingResult(input: unknown): PendingResult | null {
-  if (!isRecord(input) || input.version !== STORAGE_VERSION) return null;
-  const result = parseGameResult(input.result);
-  const owner = parseOwner(input.owner);
-  return result.kind === "valid" && owner ? { result: result.value, owner } : null;
+function legacyPendingBoard(result: unknown, saved: DayBoard | null): DayBoard | null {
+  if (!isRecord(result) || !saved) return null;
+  return result.date === saved.date && result.guesses === saved.guesses.length ? saved : null;
 }
 
-function statusOf(guesses: readonly string[], word: string): GameStatus | null {
-  const solvedAt = guesses.indexOf(word);
-  if (solvedAt !== -1) return solvedAt === guesses.length - 1 ? "won" : null;
-  return guesses.length === MAX_GUESSES ? "lost" : "playing";
+function parsePendingResult(input: unknown, saved: DayBoard | null): PendingResult | null {
+  if (!isRecord(input)) return null;
+  const owner = parseOwner(input.owner);
+  if (!owner) return null;
+  const board =
+    input.version === PENDING_VERSION
+      ? parseDayBoard(input.board)
+      : input.version === LEGACY_PENDING_VERSION
+        ? legacyPendingBoard(input.result, saved)
+        : null;
+  return board ? { board, owner } : null;
 }
 
 function readJson(storage: StorageAccess, key: string): unknown {
@@ -85,7 +81,7 @@ function readJson(storage: StorageAccess, key: string): unknown {
 
 function writeJson(storage: StorageAccess, key: string, value: object): void {
   try {
-    storage().setItem(key, JSON.stringify({ version: STORAGE_VERSION, ...value }));
+    storage().setItem(key, JSON.stringify(value));
   } catch (error) {
     console.warn("Could not save game progress:", error);
   }
@@ -96,29 +92,35 @@ function sameOwner(a: ResultOwner, b: ResultOwner): boolean {
   return a.userId === b.userId;
 }
 
+function sameBoard(a: DayBoard, b: DayBoard): boolean {
+  return a.date === b.date && a.guesses.length === b.guesses.length && a.guesses.every((guess, i) => guess === b.guesses[i]);
+}
+
 function samePendingResult(a: PendingResult, b: PendingResult): boolean {
-  return (
-    a.result.date === b.result.date &&
-    a.result.won === b.result.won &&
-    a.result.guesses === b.result.guesses &&
-    sameOwner(a.owner, b.owner)
-  );
+  return sameBoard(a.board, b.board) && sameOwner(a.owner, b.owner);
 }
 
-export function restoreBoard(saved: SavedBoard | null, todayKey: string, word: string): RestoredBoard {
+export function restoreBoard(saved: DayBoard | null, todayKey: string, word: string): RestoredBoard {
   if (!saved || saved.date !== todayKey) return FRESH_BOARD;
-  const status = statusOf(saved.guesses, word);
-  return status ? { guesses: saved.guesses, status } : FRESH_BOARD;
+  const status = boardStatus(saved.guesses, word);
+  return status ? { guesses: saved.guesses, status, guessCount: saved.guesses.length } : FRESH_BOARD;
 }
 
-export function finishedResult(board: SavedBoard, word: string): GameResult | null {
-  const status = statusOf(board.guesses, word);
-  if (status !== "won" && status !== "lost") return null;
-  return { date: board.date, won: status === "won", guesses: board.guesses.length };
+export function restoreAccountGame(
+  local: RestoredBoard,
+  recorded: RecordedGame | null,
+  todayKey: string,
+  word: string,
+): RestoredBoard {
+  if (!recorded || recorded.result.date !== todayKey) return local;
+  const fromWords = restoreBoard({ date: todayKey, guesses: recorded.words }, todayKey, word);
+  if (fromWords.status !== "playing") return fromWords;
+  if (local.status !== "playing") return local;
+  return { guesses: [], status: recorded.result.won ? "won" : "lost", guessCount: recorded.result.guesses };
 }
 
 export function newerBoard(
-  stored: SavedBoard | null,
+  stored: DayBoard | null,
   todayKey: string,
   word: string,
   submittedCount: number,
@@ -127,20 +129,20 @@ export function newerBoard(
   return restored.guesses.length > submittedCount ? restored : null;
 }
 
-export function readBoard(storage: StorageAccess): SavedBoard | null {
+export function readBoard(storage: StorageAccess): DayBoard | null {
   return parseBoard(readJson(storage, SAVED_BOARD_KEY));
 }
 
-export function writeBoard(storage: StorageAccess, board: SavedBoard): void {
-  writeJson(storage, SAVED_BOARD_KEY, board);
+export function writeBoard(storage: StorageAccess, board: DayBoard): void {
+  writeJson(storage, SAVED_BOARD_KEY, { version: BOARD_VERSION, ...board });
 }
 
 export function readPendingResult(storage: StorageAccess): PendingResult | null {
-  return parsePendingResult(readJson(storage, PENDING_RESULT_KEY));
+  return parsePendingResult(readJson(storage, PENDING_RESULT_KEY), readBoard(storage));
 }
 
 export function writePendingResult(storage: StorageAccess, pending: PendingResult): void {
-  writeJson(storage, PENDING_RESULT_KEY, pending);
+  writeJson(storage, PENDING_RESULT_KEY, { version: PENDING_VERSION, ...pending });
 }
 
 export function clearPendingResult(storage: StorageAccess, delivered: PendingResult): void {

@@ -11,27 +11,31 @@ import { GameResultDialog } from "@/components/GameResultDialog";
 import { AuthDialog, type AuthMode } from "@/components/AuthModal";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
-import { MAX_GUESSES, type GameResult } from "@/lib/game/game-result";
+import {
+  MAX_GUESSES,
+  boardResult,
+  type DayBoard,
+  type GameStatus,
+  type RecordedGame,
+} from "@/lib/game/game-result";
 import { checkGuess, type GuessCheck } from "@/lib/game/guess-check";
 import { keyboardCommand } from "@/lib/game/keyboard-command";
 import { evaluateGuess, keyboardStatuses } from "@/lib/game/letter-status";
 import {
   canDeliver,
   clearPendingResult,
-  finishedResult,
   newerBoard,
   readBoard,
   readPendingResult,
+  restoreAccountGame,
   restoreBoard,
   resultDelivery,
   writeBoard,
   writePendingResult,
-  type GameStatus,
   type PendingResult,
   type RestoredBoard,
   type ResultDelivery,
   type ResultOwner,
-  type SavedBoard,
   type StorageAccess,
 } from "@/lib/game/saved-game";
 import type { WordOfDay } from "@/lib/word-of-day/word-of-day-contract";
@@ -51,6 +55,7 @@ const browserStorage: StorageAccess = () => window.localStorage;
 
 interface GameProps {
   wordData: WordOfDay;
+  recorded: RecordedGame | null;
   githubEnabled: boolean;
 }
 
@@ -59,12 +64,12 @@ function focusOwnsKeys(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest("input, textarea, select, [role=dialog], [role=menu]") !== null;
 }
 
-async function sendGameResult(result: GameResult): Promise<ResultDelivery> {
+async function sendGameResult(board: DayBoard): Promise<ResultDelivery> {
   try {
     const response = await fetch("/api/game-result", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(result),
+      body: JSON.stringify(board),
     });
     if (!response.ok && response.status !== 401 && response.status !== 409) {
       console.error(`Failed to save game result: HTTP ${response.status}`);
@@ -93,11 +98,19 @@ function formatDayKey(dayKey: string): string {
   }).format(new Date(`${dayKey}T00:00:00Z`));
 }
 
-export function Game({ wordData, githubEnabled }: GameProps) {
-  const [restored] = useState(() => restoreBoard(readBoard(browserStorage), wordData.date, wordData.word));
+export function Game({ wordData, recorded, githubEnabled }: GameProps) {
+  const [restored] = useState(() =>
+    restoreAccountGame(
+      restoreBoard(readBoard(browserStorage), wordData.date, wordData.word),
+      recorded,
+      wordData.date,
+      wordData.word,
+    ),
+  );
   const [guesses, setGuesses] = useState<string[]>(() => padGuesses(restored.guesses));
   const [currentGuessIndex, setCurrentGuessIndex] = useState(restored.guesses.length);
   const [gameStatus, setGameStatus] = useState<GameStatus>(restored.status);
+  const [finalGuessCount, setFinalGuessCount] = useState(restored.guessCount);
   const [celebrates, setCelebrates] = useState(false);
   const [pending, setPending] = useState<PendingResult | null>(() => readPendingResult(browserStorage));
   const [dialog, setDialog] = useState<OpenDialog>("none");
@@ -137,7 +150,7 @@ export function Game({ wordData, githubEnabled }: GameProps) {
       return;
     }
     deliveringRef.current = true;
-    void sendGameResult(pending.result).then((delivery) => {
+    void sendGameResult(pending.board).then((delivery) => {
       deliveringRef.current = false;
       if (delivery.kind !== "keep-pending") {
         clearPendingResult(browserStorage, pending);
@@ -160,6 +173,7 @@ export function Game({ wordData, githubEnabled }: GameProps) {
     setGuesses(padGuesses(board.guesses));
     setCurrentGuessIndex(board.guesses.length);
     setGameStatus(board.status);
+    setFinalGuessCount(board.guessCount);
     setPending(readPendingResult(browserStorage));
     toast("Progress updated from another tab.", { duration: 1600 });
   };
@@ -170,14 +184,15 @@ export function Game({ wordData, githubEnabled }: GameProps) {
       adoptBoard(ahead);
       return;
     }
-    const board: SavedBoard = { date: wordData.date, guesses: [...guesses.slice(0, currentGuessIndex), guess] };
+    const board: DayBoard = { date: wordData.date, guesses: [...guesses.slice(0, currentGuessIndex), guess] };
     writeBoard(browserStorage, board);
     setCurrentGuessIndex(board.guesses.length);
-    const result = finishedResult(board, wordData.word);
+    const result = boardResult(board, wordData.word);
     if (!result) return;
-    const finished: PendingResult = { result, owner: ownerFor(userId) };
+    const finished: PendingResult = { board, owner: ownerFor(userId) };
     writePendingResult(browserStorage, finished);
     setPending(finished);
+    setFinalGuessCount(result.guesses);
     setGameStatus(result.won ? "won" : "lost");
     setCelebrates(result.won);
   };
@@ -224,7 +239,7 @@ export function Game({ wordData, githubEnabled }: GameProps) {
 
   const isOver = gameStatus !== "playing";
   const guestResultUnsaved =
-    isGuest && pending?.owner.kind === "guest" && pending.result.date === wordData.date;
+    isGuest && pending?.owner.kind === "guest" && pending.board.date === wordData.date;
 
   const physicalKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
@@ -297,7 +312,7 @@ export function Game({ wordData, githubEnabled }: GameProps) {
           isOpen={dialog === "result"}
           onClose={() => setDialog("none")}
           outcome={gameStatus}
-          guessCount={currentGuessIndex}
+          guessCount={finalGuessCount}
           maxGuesses={MAX_GUESSES}
           word={wordData.word}
           definition={wordData.definition}

@@ -41,14 +41,15 @@ model WordOfDay {
 }
 
 model Game {
-  id        Int       @id @default(autoincrement())
-  user      User?     @relation(fields: [userId], references: [id])
-  userId    Int?
-  wordId    Int?
-  word      WordOfDay? @relation(fields: [wordId], references: [id])
-  guesses   Int
-  won       Boolean   @default(false)
-  createdAt DateTime  @default(now())
+  id         Int        @id @default(autoincrement())
+  user       User?      @relation(fields: [userId], references: [id])
+  userId     Int?
+  wordId     Int?
+  word       WordOfDay? @relation(fields: [wordId], references: [id])
+  guesses    Int
+  guessWords String[]   @default([])
+  won        Boolean    @default(false)
+  createdAt  DateTime   @default(now())
 
   @@unique([userId, wordId])
 }
