@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Confetti } from "@/components/Confetti";
+import type { AuthMode } from "@/components/AuthModal";
 import { cn } from "@/lib/utils";
 
 export type GameOutcome = "won" | "lost";
@@ -21,6 +22,7 @@ interface GameResultDialogProps {
   word: string;
   definition: string;
   funFact: string | null;
+  onSaveProgress?: (mode: AuthMode) => void;
 }
 
 export function GameResultDialog({
@@ -32,12 +34,13 @@ export function GameResultDialog({
   word,
   definition,
   funFact,
+  onSaveProgress,
 }: GameResultDialogProps) {
   const won = outcome === "won";
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="gap-6 p-8 sm:max-w-[420px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto p-8 sm:max-w-[420px]">
         <DialogHeader className="items-center gap-2 text-center sm:text-center">
           <DialogTitle className="font-display text-3xl font-semibold tracking-tight">
             {won ? "Solved." : "So close."}
@@ -72,10 +75,27 @@ export function GameResultDialog({
           )}
         </div>
 
+        {onSaveProgress ? (
+          <div className="grid gap-3 rounded-2xl border border-border p-4 text-center">
+            <div className="grid gap-1">
+              <p className="text-sm font-medium text-foreground">Save your progress</p>
+              <p className="text-sm text-muted-foreground">
+                Create a free account to keep this result and start your streak.
+              </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button onClick={() => onSaveProgress("register")}>Create account</Button>
+              <Button variant="outline" onClick={() => onSaveProgress("login")}>
+                Sign in
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <p className="text-center text-xs text-muted-foreground">Come back tomorrow for a new word.</p>
 
         <DialogClose asChild>
-          <Button size="lg" className="w-full">
+          <Button size="lg" variant={onSaveProgress ? "ghost" : "default"} className="w-full">
             Done
           </Button>
         </DialogClose>

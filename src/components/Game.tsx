@@ -8,14 +8,35 @@ import { Keyboard, type KeyPress } from "@/components/Keyboard";
 import { HintReveal } from "@/components/HintReveal";
 import { fadeUp, staggerChildren, swap } from "@/components/motion-variants";
 import { GameResultDialog } from "@/components/GameResultDialog";
+import { AuthDialog, type AuthMode } from "@/components/AuthModal";
 import { Button } from "@/components/ui/button";
+import { authClient } from "@/lib/auth/client";
+import { MAX_GUESSES, type GameResult } from "@/lib/game/game-result";
 import { checkGuess, type GuessCheck } from "@/lib/game/guess-check";
 import { keyboardCommand } from "@/lib/game/keyboard-command";
 import { evaluateGuess, keyboardStatuses } from "@/lib/game/letter-status";
+import {
+  canDeliver,
+  clearPendingResult,
+  finishedResult,
+  newerBoard,
+  readBoard,
+  readPendingResult,
+  restoreBoard,
+  resultDelivery,
+  writeBoard,
+  writePendingResult,
+  type GameStatus,
+  type PendingResult,
+  type RestoredBoard,
+  type ResultDelivery,
+  type ResultOwner,
+  type SavedBoard,
+  type StorageAccess,
+} from "@/lib/game/saved-game";
 import type { WordOfDay } from "@/lib/word-of-day/word-of-day-contract";
 
 const WORD_LENGTH = 5;
-const MAX_GUESSES = 6;
 
 const REJECTION_MESSAGES: Record<Exclude<GuessCheck, "accepted">, string> = {
   "too-short": "Not enough letters",
@@ -24,8 +45,13 @@ const REJECTION_MESSAGES: Record<Exclude<GuessCheck, "accepted">, string> = {
 
 const PAGE_ENTRANCE = staggerChildren(0.08);
 
+type OpenDialog = "none" | "result" | "auth";
+
+const browserStorage: StorageAccess = () => window.localStorage;
+
 interface GameProps {
   wordData: WordOfDay;
+  githubEnabled: boolean;
 }
 
 function focusOwnsKeys(target: EventTarget | null): boolean {
@@ -33,24 +59,29 @@ function focusOwnsKeys(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest("input, textarea, select, [role=dialog], [role=menu]") !== null;
 }
 
-interface GameResultSubmission {
-  readonly date: string;
-  readonly won: boolean;
-  readonly guesses: number;
-}
-
-async function saveGameResult(submission: GameResultSubmission): Promise<void> {
+async function sendGameResult(result: GameResult): Promise<ResultDelivery> {
   try {
     const response = await fetch("/api/game-result", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(submission),
+      body: JSON.stringify(result),
     });
-    if (response.status === 401) return;
-    if (!response.ok) throw new Error(`Failed to save game result: HTTP ${response.status}`);
+    if (!response.ok && response.status !== 401 && response.status !== 409) {
+      console.error(`Failed to save game result: HTTP ${response.status}`);
+    }
+    return resultDelivery(response.status);
   } catch (error) {
     console.error("Error saving game result:", error);
+    return { kind: "keep-pending" };
   }
+}
+
+function ownerFor(userId: string | null): ResultOwner {
+  return userId ? { kind: "account", userId } : { kind: "guest" };
+}
+
+function padGuesses(submitted: readonly string[]): string[] {
+  return Array.from({ length: MAX_GUESSES }, (_, index) => submitted[index] ?? "");
 }
 
 function formatDayKey(dayKey: string): string {
@@ -62,22 +93,94 @@ function formatDayKey(dayKey: string): string {
   }).format(new Date(`${dayKey}T00:00:00Z`));
 }
 
-export function Game({ wordData }: GameProps) {
-  const [guesses, setGuesses] = useState<string[]>(Array(MAX_GUESSES).fill(""));
-  const [currentGuessIndex, setCurrentGuessIndex] = useState(0);
-  const [gameStatus, setGameStatus] = useState<"playing" | "won" | "lost">("playing");
-  const [showResult, setShowResult] = useState(false);
+export function Game({ wordData, githubEnabled }: GameProps) {
+  const [restored] = useState(() => restoreBoard(readBoard(browserStorage), wordData.date, wordData.word));
+  const [guesses, setGuesses] = useState<string[]>(() => padGuesses(restored.guesses));
+  const [currentGuessIndex, setCurrentGuessIndex] = useState(restored.guesses.length);
+  const [gameStatus, setGameStatus] = useState<GameStatus>(restored.status);
+  const [celebrates, setCelebrates] = useState(false);
+  const [pending, setPending] = useState<PendingResult | null>(() => readPendingResult(browserStorage));
+  const [dialog, setDialog] = useState<OpenDialog>("none");
+  const [resultSeen, setResultSeen] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("register");
+  const [deliveryRound, setDeliveryRound] = useState(0);
   const [shake, setShake] = useState<RowShake | null>(null);
   const [revealedCount, setRevealedCount] = useState(0);
   const [pressed, setPressed] = useState<KeyPress | null>(null);
   const reduceMotion = useReducedMotion();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
+  const userId = session?.user.id ?? null;
+  const isGuest = !sessionPending && !session;
+  const viewResultRef = useRef<HTMLButtonElement>(null);
+  const deliveringRef = useRef(false);
+  const redeliverRef = useRef(false);
+
+  const openResult = () => {
+    setResultSeen(true);
+    setDialog("result");
+  };
 
   useEffect(() => {
-    if (gameStatus === "playing") return;
-    const delay = reduceMotion ? 0 : revealMs(WORD_LENGTH) + (gameStatus === "won" ? celebrationMs(WORD_LENGTH) : 0);
-    const timer = window.setTimeout(() => setShowResult(true), delay);
+    if (gameStatus === "playing" || resultSeen) return;
+    const delay = reduceMotion ? 0 : revealMs(WORD_LENGTH) + (celebrates ? celebrationMs(WORD_LENGTH) : 0);
+    const timer = window.setTimeout(() => {
+      setResultSeen(true);
+      setDialog("result");
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [gameStatus, reduceMotion]);
+  }, [gameStatus, celebrates, resultSeen, reduceMotion]);
+
+  useEffect(() => {
+    if (!userId || !pending || !canDeliver(pending, userId)) return;
+    if (deliveringRef.current) {
+      redeliverRef.current = true;
+      return;
+    }
+    deliveringRef.current = true;
+    void sendGameResult(pending.result).then((delivery) => {
+      deliveringRef.current = false;
+      if (delivery.kind !== "keep-pending") {
+        clearPendingResult(browserStorage, pending);
+        setPending((current) => (current === pending ? null : current));
+        if (delivery.kind === "saved" && pending.owner.kind === "guest") toast("Result saved to your account.");
+      }
+      if (redeliverRef.current) {
+        redeliverRef.current = false;
+        setDeliveryRound((round) => round + 1);
+      }
+    });
+  }, [userId, pending, deliveryRound]);
+
+  const openAuth = (mode: AuthMode) => {
+    setAuthMode(mode);
+    setDialog("auth");
+  };
+
+  const adoptBoard = (board: RestoredBoard) => {
+    setGuesses(padGuesses(board.guesses));
+    setCurrentGuessIndex(board.guesses.length);
+    setGameStatus(board.status);
+    setPending(readPendingResult(browserStorage));
+    toast("Progress updated from another tab.", { duration: 1600 });
+  };
+
+  const submitGuess = (guess: string) => {
+    const ahead = newerBoard(readBoard(browserStorage), wordData.date, wordData.word, currentGuessIndex);
+    if (ahead) {
+      adoptBoard(ahead);
+      return;
+    }
+    const board: SavedBoard = { date: wordData.date, guesses: [...guesses.slice(0, currentGuessIndex), guess] };
+    writeBoard(browserStorage, board);
+    setCurrentGuessIndex(board.guesses.length);
+    const result = finishedResult(board, wordData.word);
+    if (!result) return;
+    const finished: PendingResult = { result, owner: ownerFor(userId) };
+    writePendingResult(browserStorage, finished);
+    setPending(finished);
+    setGameStatus(result.won ? "won" : "lost");
+    setCelebrates(result.won);
+  };
 
   useEffect(() => {
     if (currentGuessIndex === revealedCount) return;
@@ -103,15 +206,7 @@ export function Game({ wordData }: GameProps) {
         toast(REJECTION_MESSAGES[check], { duration: 1200 });
         return;
       }
-      const guessCount = currentGuessIndex + 1;
-      if (guess === wordData.word) {
-        setGameStatus("won");
-        void saveGameResult({ date: wordData.date, won: true, guesses: guessCount });
-      } else if (guessCount === MAX_GUESSES) {
-        setGameStatus("lost");
-        void saveGameResult({ date: wordData.date, won: false, guesses: guessCount });
-      }
-      setCurrentGuessIndex((prev) => prev + 1);
+      submitGuess(guess);
     } else if (key === "DEL") {
       setGuesses((prev) => {
         const newGuesses = [...prev];
@@ -128,6 +223,8 @@ export function Game({ wordData }: GameProps) {
   };
 
   const isOver = gameStatus !== "playing";
+  const guestResultUnsaved =
+    isGuest && pending?.owner.kind === "guest" && pending.result.date === wordData.date;
 
   const physicalKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
@@ -171,7 +268,7 @@ export function Game({ wordData }: GameProps) {
           <AnimatePresence mode="wait" initial={false}>
             {isOver ? (
               <motion.div key="result" variants={swap} initial="hidden" animate="visible" exit="exit">
-                <Button variant="secondary" size="sm" onClick={() => setShowResult(true)}>
+                <Button ref={viewResultRef} variant="secondary" size="sm" onClick={openResult}>
                   View result
                 </Button>
               </motion.div>
@@ -188,7 +285,7 @@ export function Game({ wordData }: GameProps) {
         rows={rows}
         wordLength={WORD_LENGTH}
         shake={shake}
-        celebrateRow={gameStatus === "won" ? currentGuessIndex - 1 : null}
+        celebrateRow={celebrates ? currentGuessIndex - 1 : null}
       />
 
       <motion.div variants={fadeUp} className="mt-auto w-full pt-6">
@@ -197,16 +294,29 @@ export function Game({ wordData }: GameProps) {
 
       {isOver && (
         <GameResultDialog
-          isOpen={showResult}
-          onClose={() => setShowResult(false)}
+          isOpen={dialog === "result"}
+          onClose={() => setDialog("none")}
           outcome={gameStatus}
           guessCount={currentGuessIndex}
           maxGuesses={MAX_GUESSES}
           word={wordData.word}
           definition={wordData.definition}
           funFact={wordData.funFact}
+          onSaveProgress={guestResultUnsaved ? openAuth : undefined}
         />
       )}
+
+      <AuthDialog
+        open={dialog === "auth"}
+        onOpenChange={(open) => setDialog(open ? "auth" : "none")}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          viewResultRef.current?.focus();
+        }}
+        githubEnabled={githubEnabled}
+        initialMode={authMode}
+        description="Create an account to save today's result and keep your streak."
+      />
     </motion.div>
   );
 }

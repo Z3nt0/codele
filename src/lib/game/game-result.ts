@@ -10,7 +10,7 @@ export interface GameResult {
 
 export type GameResultParse = { readonly kind: "valid"; readonly value: GameResult } | { readonly kind: "invalid" };
 
-function isDayKey(value: unknown): value is string {
+export function isDayKey(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
     dayKeyToUtcDate(value);

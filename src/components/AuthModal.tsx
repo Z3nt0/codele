@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, Github, LogOut, UserRound } from "lucide-react";
 import {
@@ -28,7 +28,7 @@ import { authClient } from "@/lib/auth/client";
 import { cn } from "@/lib/utils";
 import { LogoMark, LogoWordmark } from "./Logo";
 
-type AuthMode = "login" | "register";
+export type AuthMode = "login" | "register";
 
 type AuthResult = { error: { message?: string } | null };
 
@@ -160,27 +160,40 @@ function GithubButton() {
   );
 }
 
-function AuthModal({ githubEnabled, triggerClassName }: AccountControlProps) {
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+type AuthDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  githubEnabled: boolean;
+  initialMode?: AuthMode;
+  description?: string;
+  trigger?: ReactNode;
+  onCloseAutoFocus?: (event: Event) => void;
+};
+
+export function AuthDialog({
+  open,
+  onOpenChange,
+  githubEnabled,
+  initialMode = "login",
+  description = "Sign in to keep your streak across devices.",
+  trigger,
+  onCloseAutoFocus,
+}: AuthDialogProps) {
+  const close = () => onOpenChange(false);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm" className={triggerClassName}>
-          Sign in
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="gap-6 p-8 sm:max-w-[400px]">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
+      <DialogContent className="gap-6 p-8 sm:max-w-[400px]" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="items-center gap-3 text-center sm:text-center">
           <LogoMark className="size-12" />
           <DialogTitle>
             <LogoWordmark size="lg" />
           </DialogTitle>
-          <DialogDescription>Sign in to keep your streak across devices.</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {githubEnabled ? <GithubButton /> : null}
-        <Tabs defaultValue="login">
+        <Tabs key={initialMode} defaultValue={initialMode}>
           <TabsList className="w-full rounded-full">
             <TabsTrigger value="login" className="rounded-full">
               Sign in
@@ -198,6 +211,19 @@ function AuthModal({ githubEnabled, triggerClassName }: AccountControlProps) {
         </Tabs>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function AuthModal({ githubEnabled, triggerClassName }: AccountControlProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <AuthDialog
+      open={open}
+      onOpenChange={setOpen}
+      githubEnabled={githubEnabled}
+      trigger={<Button size="sm" className={triggerClassName}>Sign in</Button>}
+    />
   );
 }
 
