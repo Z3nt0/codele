@@ -5,7 +5,8 @@ export async function GET() {
   try {
     const users = await prisma.user.findMany({
       select: {
-        email: true,
+        username: true,
+        image: true,
         currentStreak: true,
         maxStreak: true,
         gamesPlayed: true,
