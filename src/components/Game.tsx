@@ -33,6 +33,26 @@ function focusOwnsKeys(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest("input, textarea, select, [role=dialog], [role=menu]") !== null;
 }
 
+interface GameResultSubmission {
+  readonly date: string;
+  readonly won: boolean;
+  readonly guesses: number;
+}
+
+async function saveGameResult(submission: GameResultSubmission): Promise<void> {
+  try {
+    const response = await fetch("/api/game-result", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(submission),
+    });
+    if (response.status === 401) return;
+    if (!response.ok) throw new Error(`Failed to save game result: HTTP ${response.status}`);
+  } catch (error) {
+    console.error("Error saving game result:", error);
+  }
+}
+
 function formatDayKey(dayKey: string): string {
   return new Intl.DateTimeFormat("en-US", {
     weekday: "long",
@@ -51,37 +71,6 @@ export function Game({ wordData }: GameProps) {
   const [revealedCount, setRevealedCount] = useState(0);
   const [pressed, setPressed] = useState<KeyPress | null>(null);
   const reduceMotion = useReducedMotion();
-
-  const saveGameResult = async (won: boolean) => {
-    try {
-      const response = await fetch("/api/game-result", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          date: wordData.date,
-          won,
-          guesses: currentGuessIndex,
-        }),
-      });
-      if (response.status === 401) {
-        return;
-      }
-      if (!response.ok) {
-        throw new Error("Failed to save game result.");
-      }
-      console.log("Game result saved successfully.");
-    } catch (error) {
-      console.error("Error saving game result:", error);
-    }
-  };
-
-  useEffect(() => {
-    if (gameStatus === "won") {
-      saveGameResult(true);
-    } else if (gameStatus === "lost") {
-      saveGameResult(false);
-    }
-  }, [gameStatus]);
 
   useEffect(() => {
     if (gameStatus === "playing") return;
@@ -114,10 +103,13 @@ export function Game({ wordData }: GameProps) {
         toast(REJECTION_MESSAGES[check], { duration: 1200 });
         return;
       }
+      const guessCount = currentGuessIndex + 1;
       if (guess === wordData.word) {
         setGameStatus("won");
-      } else if (currentGuessIndex + 1 === MAX_GUESSES) {
+        void saveGameResult({ date: wordData.date, won: true, guesses: guessCount });
+      } else if (guessCount === MAX_GUESSES) {
         setGameStatus("lost");
+        void saveGameResult({ date: wordData.date, won: false, guesses: guessCount });
       }
       setCurrentGuessIndex((prev) => prev + 1);
     } else if (key === "DEL") {
