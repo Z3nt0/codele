@@ -21,5 +21,5 @@ export function Confetti() {
     }
   }, []);
 
-  return <canvas ref={canvasRef} className="absolute inset-0 z-50 pointer-events-none" />;
+  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-50 size-full" />;
 }
