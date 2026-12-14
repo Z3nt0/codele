@@ -10,25 +10,34 @@ datasource db {
 }
 
 model User {
-  id            Int       @id @default(autoincrement())
-  email         String    @unique
-  password      String
-  createdAt     DateTime  @default(now())
-  currentStreak Int       @default(0)
-  maxStreak     Int       @default(0)
-  gamesPlayed   Int       @default(0)
-  gamesWon      Int       @default(0)
-  sessions      Session[]
-  games         Game[]
+  id              Int       @id @default(autoincrement())
+  name            String
+  email           String    @unique
+  emailVerified   Boolean   @default(false)
+  image           String?
+  username        String    @unique
+  displayUsername String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  currentStreak   Int       @default(0)
+  maxStreak       Int       @default(0)
+  gamesPlayed     Int       @default(0)
+  gamesWon        Int       @default(0)
+  sessions        Session[]
+  accounts        Account[]
+  games           Game[]
 }
 
 model WordOfDay {
-  id        Int       @id @default(autoincrement())
-  word      String    @unique
-  date      DateTime  @unique
-  createdAt DateTime  @default(now())
-  source    String?
-  games     Game[]
+  id         Int       @id @default(autoincrement())
+  word       String    @unique
+  date       DateTime  @unique @db.Date
+  definition String?
+  hint       String?
+  funFact    String?
+  createdAt  DateTime  @default(now())
+  source     String?
+  games      Game[]
 }
 
 model Game {
@@ -40,12 +49,51 @@ model Game {
   guesses   Int
   won       Boolean   @default(false)
   createdAt DateTime  @default(now())
+
+  @@unique([userId, wordId])
 }
 
 model Session {
   id        Int      @id @default(autoincrement())
-  user      User     @relation(fields: [userId], references: [id])
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId    Int
   token     String   @unique
   expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Account {
+  id                    Int       @id @default(autoincrement())
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                Int
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         Int      @id @default(autoincrement())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
 }

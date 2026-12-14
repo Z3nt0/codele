@@ -2,66 +2,101 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AuthModal } from "./AuthModal";
-import { motion, AnimatePresence } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Menu } from "lucide-react";
+import { AccountControl } from "./AuthModal";
+import { Logo } from "./Logo";
+import { ThemeToggle } from "./ThemeToggle";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
-export function Navbar() {
+const NAV_LINKS = [
+  { href: "/", label: "Play" },
+  { href: "/leaderboard", label: "Leaderboard" },
+] as const;
+
+type NavbarProps = {
+  githubEnabled: boolean;
+};
+
+export function Navbar({ githubEnabled }: NavbarProps) {
+  const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="px-4 py-3 border-b flex items-center justify-between bg-white dark:bg-gray-900 shadow-sm">
-      {/* Logo */}
-      <Link
-        href="/"
-        className="text-2xl font-extrabold tracking-wide text-primary"
-      >
-        Codele
-      </Link>
-
-      {/* Desktop Nav */}
-      <nav className="hidden md:flex items-center space-x-6 text-sm font-medium">
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
+      <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-6">
         <Link
-          href="/leaderboard"
-          className="hover:text-primary transition-colors"
+          href="/"
+          aria-label="Codele home"
+          className="rounded-lg focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
-          Leaderboard
+          <Logo />
         </Link>
-        <AuthModal />
-      </nav>
 
-      {/* Mobile Menu Button */}
-      <button
-        onClick={() => setMenuOpen((prev) => !prev)}
-        className="md:hidden p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-        aria-label="Toggle menu"
-      >
-        {menuOpen ? <X size={24} /> : <Menu size={24} />}
-      </button>
+        <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              aria-current={pathname === link.href ? "page" : undefined}
+              className={cn(
+                "rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+                pathname === link.href && "text-foreground font-medium",
+              )}
+            >
+              {link.label}
+            </Link>
+          ))}
+          <ThemeToggle />
+          <div className="ml-2">
+            <AccountControl githubEnabled={githubEnabled} />
+          </div>
+        </nav>
 
-      {/* Mobile Menu */}
-      <AnimatePresence>
-        {menuOpen && (
-          <motion.nav
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-            className="absolute top-14 left-0 w-full bg-white dark:bg-gray-900 border-b shadow-md md:hidden z-50"
-          >
-            <div className="flex flex-col items-center space-y-4 py-4">
-              <Link
-                href="/leaderboard"
-                className="hover:text-primary transition-colors"
-                onClick={() => setMenuOpen(false)}
-              >
-                Leaderboard
-              </Link>
-              <AuthModal />
-            </div>
-          </motion.nav>
-        )}
-      </AnimatePresence>
+        <div className="flex items-center gap-1 md:hidden">
+          <ThemeToggle />
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Open menu">
+                <Menu />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="right" className="w-72 gap-0 bg-background/90 backdrop-blur-xl">
+              <SheetHeader className="px-6 pt-6">
+                <SheetTitle className="sr-only">Menu</SheetTitle>
+                <Logo />
+              </SheetHeader>
+              <nav aria-label="Mobile" className="flex flex-col px-3 py-4">
+                {NAV_LINKS.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMenuOpen(false)}
+                    aria-current={pathname === link.href ? "page" : undefined}
+                    className={cn(
+                      "rounded-xl px-3 py-3 text-2xl font-semibold tracking-tight text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+                      pathname === link.href && "text-foreground",
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+              </nav>
+              <div className="mt-auto px-6 pb-8">
+                <AccountControl githubEnabled={githubEnabled} triggerClassName="h-11 w-full text-[15px]" />
+              </div>
+            </SheetContent>
+          </Sheet>
+        </div>
+      </div>
     </header>
   );
 }
