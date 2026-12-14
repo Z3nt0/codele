@@ -34,7 +34,6 @@ type AuthResult = { error: { message?: string } | null };
 
 type AccountControlProps = {
   githubEnabled: boolean;
-  triggerClassName?: string;
 };
 
 type AuthFormProps = {
@@ -214,7 +213,7 @@ export function AuthDialog({
   );
 }
 
-function AuthModal({ githubEnabled, triggerClassName }: AccountControlProps) {
+function AuthModal({ githubEnabled }: AccountControlProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -222,20 +221,20 @@ function AuthModal({ githubEnabled, triggerClassName }: AccountControlProps) {
       open={open}
       onOpenChange={setOpen}
       githubEnabled={githubEnabled}
-      trigger={<Button size="sm" className={triggerClassName}>Sign in</Button>}
+      trigger={<Button size="sm">Sign in</Button>}
     />
   );
 }
 
-export function AccountControl({ githubEnabled, triggerClassName }: AccountControlProps) {
+export function AccountControl({ githubEnabled }: AccountControlProps) {
   const { data: session, isPending } = authClient.useSession();
 
   if (isPending) {
-    return <div aria-hidden className={cn("h-8 w-20 rounded-full bg-muted", triggerClassName)} />;
+    return <div aria-hidden className="h-8 w-20 rounded-full bg-muted" />;
   }
 
   if (!session) {
-    return <AuthModal githubEnabled={githubEnabled} triggerClassName={triggerClassName} />;
+    return <AuthModal githubEnabled={githubEnabled} />;
   }
 
   const username = session.user.username ?? "";
@@ -244,7 +243,7 @@ export function AccountControl({ githubEnabled, triggerClassName }: AccountContr
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className={cn("gap-2 rounded-full pr-3 pl-1", triggerClassName)}>
+        <Button variant="ghost" size="sm" className="gap-2 rounded-full pr-3 pl-1">
           <PlayerAvatar name={displayName} image={session.user.image} size={24} />
           <span className="max-w-32 truncate">{displayName}</span>
           <ChevronDown aria-hidden className="text-muted-foreground" />

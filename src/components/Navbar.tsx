@@ -1,26 +1,18 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { Play, Trophy } from "lucide-react";
 import { AccountControl } from "./AuthModal";
 import { Logo } from "./Logo";
+import { MobileMenu, type MobileNavLink } from "./MobileMenu";
 import { ThemeToggle } from "./ThemeToggle";
-import { Button } from "@/components/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "/", label: "Play" },
-  { href: "/leaderboard", label: "Leaderboard" },
-] as const;
+  { href: "/", label: "Play", icon: Play },
+  { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
+] as const satisfies readonly MobileNavLink[];
 
 type NavbarProps = {
   githubEnabled: boolean;
@@ -28,7 +20,6 @@ type NavbarProps = {
 
 export function Navbar({ githubEnabled }: NavbarProps) {
   const pathname = usePathname();
-  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
@@ -61,40 +52,8 @@ export function Navbar({ githubEnabled }: NavbarProps) {
           </div>
         </nav>
 
-        <div className="flex items-center gap-1 md:hidden">
-          <ThemeToggle />
-          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open menu">
-                <Menu />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-72 gap-0 bg-background/90 backdrop-blur-xl">
-              <SheetHeader className="px-6 pt-6">
-                <SheetTitle className="sr-only">Menu</SheetTitle>
-                <Logo />
-              </SheetHeader>
-              <nav aria-label="Mobile" className="flex flex-col px-3 py-4">
-                {NAV_LINKS.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    onClick={() => setMenuOpen(false)}
-                    aria-current={pathname === link.href ? "page" : undefined}
-                    className={cn(
-                      "rounded-xl px-3 py-3 text-2xl font-semibold tracking-tight text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                      pathname === link.href && "text-foreground",
-                    )}
-                  >
-                    {link.label}
-                  </Link>
-                ))}
-              </nav>
-              <div className="mt-auto px-6 pb-8">
-                <AccountControl githubEnabled={githubEnabled} triggerClassName="h-11 w-full text-[15px]" />
-              </div>
-            </SheetContent>
-          </Sheet>
+        <div className="flex items-center md:hidden">
+          <MobileMenu links={NAV_LINKS} pathname={pathname} githubEnabled={githubEnabled} />
         </div>
       </div>
     </header>
