@@ -1,45 +1,46 @@
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth/server";
+import { parseGameResult } from "@/lib/game/game-result";
+import { recordGameResult } from "@/lib/game/player-results";
+import { manilaDayKey } from "@/lib/word-of-day/day-key";
 
 export async function POST(req: Request) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) {
+    return NextResponse.json({ error: "Sign in to save your result." }, { status: 401 });
+  }
+
+  let body: unknown;
   try {
-    const { userId, won, guesses } = await req.json();
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be JSON." }, { status: 400 });
+  }
 
-    if (!userId) {
-      return NextResponse.json({ message: "Game result not saved for guest user." }, { status: 200 });
+  const result = parseGameResult(body);
+  if (result.kind === "invalid") {
+    return NextResponse.json({ error: "Expected { date: YYYY-MM-DD, won: boolean, guesses: 1-6 }." }, { status: 400 });
+  }
+
+  try {
+    const outcome = await recordGameResult(Number(session.user.id), result.value, manilaDayKey(new Date()));
+    switch (outcome.kind) {
+      case "saved":
+        return NextResponse.json({ message: "Game result saved.", summary: outcome.summary });
+      case "day-closed":
+        return NextResponse.json({ error: "Results can only be saved for today's or yesterday's word." }, { status: 422 });
+      case "no-word":
+        return NextResponse.json({ error: "There is no word for that day." }, { status: 422 });
+      case "duplicate":
+        return NextResponse.json({ error: "You already have a result for that day." }, { status: 409 });
+      default: {
+        const unhandled: never = outcome;
+        return unhandled;
+      }
     }
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found." }, { status: 404 });
-    }
-
-    // Update user stats
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        gamesPlayed: { increment: 1 },
-        gamesWon: won ? { increment: 1 } : user.gamesWon,
-        currentStreak: won ? { increment: 1 } : 0,
-        maxStreak: won && user.currentStreak + 1 > user.maxStreak ? user.currentStreak + 1 : user.maxStreak,
-      },
-    });
-
-    // Create a new game entry
-    await prisma.game.create({
-      data: {
-        userId: user.id,
-        guesses,
-        won,
-      },
-    });
-
-    return NextResponse.json({ message: "Game result saved successfully." });
   } catch (error) {
     console.error("Failed to save game result:", error);
-    return NextResponse.json({ error: "Something went wrong." }, { status: 500 });
+    return NextResponse.json({ error: "Your result couldn't be saved. Try again." }, { status: 500 });
   }
 }
