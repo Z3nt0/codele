@@ -26,7 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { authClient } from "@/lib/auth/client";
 import { cn } from "@/lib/utils";
-import { LogoMark } from "./Logo";
+import { LogoMark, LogoWordmark } from "./Logo";
 
 type AuthMode = "login" | "register";
 
@@ -174,7 +174,9 @@ function AuthModal({ githubEnabled, triggerClassName }: AccountControlProps) {
       <DialogContent className="gap-6 p-8 sm:max-w-[400px]">
         <DialogHeader className="items-center gap-3 text-center sm:text-center">
           <LogoMark className="size-12" />
-          <DialogTitle className="text-2xl font-semibold tracking-tight">Codele</DialogTitle>
+          <DialogTitle>
+            <LogoWordmark size="lg" />
+          </DialogTitle>
           <DialogDescription>Sign in to keep your streak across devices.</DialogDescription>
         </DialogHeader>
         {githubEnabled ? <GithubButton /> : null}
