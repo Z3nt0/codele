@@ -7,10 +7,21 @@ const STATUS_RANK: Readonly<Record<LetterStatus, number>> = {
 };
 
 export function evaluateGuess(guess: string, answer: string): LetterStatus[] {
-  return guess.split("").map((letter, index) => {
+  const letters = guess.split("");
+  const unmatched = new Map<string, number>();
+  letters.forEach((letter, index) => {
+    const answerLetter = answer[index];
+    if (letter !== answerLetter) {
+      unmatched.set(answerLetter, (unmatched.get(answerLetter) ?? 0) + 1);
+    }
+  });
+
+  return letters.map((letter, index) => {
     if (letter === answer[index]) return "correct";
-    if (answer.includes(letter)) return "present";
-    return "absent";
+    const remaining = unmatched.get(letter) ?? 0;
+    if (remaining === 0) return "absent";
+    unmatched.set(letter, remaining - 1);
+    return "present";
   });
 }
 
